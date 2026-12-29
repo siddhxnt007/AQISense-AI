@@ -7,6 +7,22 @@ import streamlit as st
 
 from recommendations import get_aqi_category, get_aqi_color, get_recommendations
 
+# Streamlit Cloud: copy keys from st.secrets into environment variables
+import os
+try:
+    for _key in ("AQI_LLM_PROVIDER", "GEMINI_API_KEY"):
+        if _key in st.secrets:
+            os.environ.setdefault(_key, str(st.secrets[_key]))
+except Exception:
+    pass  # no secrets file locally: that is fine
+
+from Assistant import (
+    NO_FORECAST_FACTS, build_facts, explain_forecast, answer_question,
+    fallback_explanation,
+)
+import Assistant as ai
+ai.load_config()      # picks up a new .env / key without restarting the app
+
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_FILE = BASE_DIR / "models" / "aqi_model.pkl"
 DATA_FILE = BASE_DIR / "data" / "air_quality_clean.csv"
@@ -161,6 +177,80 @@ if submitted:
     )
     for recommendation in recommendations:
         st.markdown(f"- {recommendation}")
+
+    # ---- AI assistant: facts come from the ML model, the LLM only explains them ----
+    facts = build_facts(city, str(today_date), predicted_aqi, aqi_today,
+                        category, pm25, model_data["mae"], recommendations)
+    fallback_text = fallback_explanation(city, predicted_aqi, aqi_today, category,
+                                         pm25, model_data["mae"], recommendations)
+    with st.spinner("Writing a simple explanation..."):
+        st.session_state["aqi_facts"] = facts
+        st.session_state["aqi_fallback"] = fallback_text
+        st.session_state["aqi_explanation"] = explain_forecast(facts, fallback_text)
+        st.session_state["ai_error"] = ai.LAST_ERROR
+
+# ======================= CHATBOT (inline, always available) =======================
+st.divider()
+st.subheader("Chat with the AQI Assistant")
+
+has_forecast = "aqi_facts" in st.session_state
+facts = st.session_state.get("aqi_facts", NO_FORECAST_FACTS)
+fallback_text = st.session_state.get("aqi_fallback", "")
+if "aqi_chat" not in st.session_state:
+    st.session_state["aqi_chat"] = []
+
+if has_forecast:
+    st.info("**Forecast explained:** " + st.session_state["aqi_explanation"])
+if ai.PROVIDER == "none":
+    st.caption("AI model not configured: the assistant answers from built-in air quality guidance. "
+               "Add GEMINI_API_KEY to a .env file to turn on full AI answers. "
+               f"[{ai.CONFIG_NOTE}]")
+elif st.session_state.get("ai_error"):
+    st.warning("The AI model could not be reached, so built-in answers were used. "
+               "Details: " + st.session_state["ai_error"])
+else:
+    st.caption(f"AI assistant active ({ai.PROVIDER}).")
+
+with st.container(border=True):
+    message_box = st.container(height=320)
+
+    suggestions = ["What do the AQI categories mean?", "Which mask should I wear?",
+                   "Is it safe for kids to play outside?"]
+    if has_forecast:
+        suggestions[0] = "Is it safe to exercise outside tomorrow?"
+    columns = st.columns(len(suggestions))
+    clicked = None
+    for column, text in zip(columns, suggestions):
+        if column.button(text, use_container_width=True, key=f"suggest_{text}"):
+            clicked = text
+
+    typed = st.chat_input("Ask about air quality, masks, exercise, children, asthma...")
+    question = typed or clicked
+
+    with message_box:
+        with st.chat_message("assistant"):
+            st.markdown("Hi! I'm the AQI assistant. Ask me about air quality and health precautions. "
+                        + ("I can also use your forecast above." if has_forecast else
+                           "Enter today's details above and click Predict to also get tomorrow's forecast."))
+        for message in st.session_state["aqi_chat"]:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+
+    if question:
+        history = list(st.session_state["aqi_chat"])
+        st.session_state["aqi_chat"].append({"role": "user", "content": question})
+        with st.spinner("Thinking..."):
+            reply = answer_question(question, facts, fallback_text, history)
+        st.session_state["aqi_chat"].append({"role": "assistant", "content": reply})
+        st.session_state["ai_error"] = ai.LAST_ERROR
+        st.rerun()
+
+    if st.session_state["aqi_chat"] and st.button("Clear chat"):
+        st.session_state["aqi_chat"] = []
+        st.rerun()
+
+st.caption("AI answers are general guidance, not medical advice. "
+           "The AQI number comes from the ML model; the AI only explains it.")
 
 st.divider()
 st.subheader("Data Analysis")
