@@ -42,6 +42,7 @@ flowchart LR
     G --> H[Plain-language explanation<br/>and health Q&A]
 ```
 
+
 **The ML model produces every number. The AI only explains them.** The assistant is given a fixed set of facts (city, today's AQI, the forecast, category, PM2.5 and the model's typical error) and is instructed not to invent numbers.
 
 ## Dataset

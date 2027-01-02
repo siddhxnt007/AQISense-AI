@@ -28,8 +28,8 @@ MODEL_FILE = BASE_DIR / "models" / "aqi_model.pkl"
 DATA_FILE = BASE_DIR / "data" / "air_quality_clean.csv"
 
 st.set_page_config(
-    page_title="AQI Forecast System",
-    page_icon="🌫️",
+    page_title="AQISense - AI",
+    page_icon="🌤️",
     layout="wide"
 )
 
